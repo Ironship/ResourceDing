@@ -40,13 +40,13 @@ end
 Addon.IsClassic = isClassic
 
 Addon.RESOURCES = {
-  ROGUE = { name = "Combo Points", power = powerType("ComboPoints", 4), comboPoints = true },
-  DRUID = { name = "Combo Points", power = powerType("ComboPoints", 4), comboPoints = true },
-  MONK = { name = "Chi", power = powerType("Chi", 12) },
-  PALADIN = { name = "Holy Power", power = powerType("HolyPower", 9) },
-  WARLOCK = { name = "Soul Shards", power = powerType("SoulShards", 7) },
-  MAGE = { name = "Arcane Charges", power = powerType("ArcaneCharges", 16) },
-  EVOKER = { name = "Essence", power = powerType("Essence", 19) },
+  ROGUE = { name = "Combo Points", power = powerType("ComboPoints", 4), token = "COMBO_POINTS", comboPoints = true },
+  DRUID = { name = "Combo Points", power = powerType("ComboPoints", 4), token = "COMBO_POINTS", comboPoints = true },
+  MONK = { name = "Chi", power = powerType("Chi", 12), token = "CHI" },
+  PALADIN = { name = "Holy Power", power = powerType("HolyPower", 9), token = "HOLY_POWER" },
+  WARLOCK = { name = "Soul Shards", power = powerType("SoulShards", 7), token = "SOUL_SHARDS" },
+  MAGE = { name = "Arcane Charges", power = powerType("ArcaneCharges", 16), token = "ARCANE_CHARGES" },
+  EVOKER = { name = "Essence", power = powerType("Essence", 19), token = "ESSENCE" },
 }
 
 -- Vanilla has combo points and nothing else. Chi, Holy Power, Arcane Charges
@@ -135,6 +135,14 @@ end
 function Addon.GetResource()
   local _, class = UnitClass("player")
   return class and Addon.RESOURCES[class] or nil
+end
+
+function Addon.MatchesPowerType(powerToken)
+  if type(powerToken) ~= "string" then return true end
+  if type(issecretvalue) == "function" and issecretvalue(powerToken) then return true end
+  local resource = Addon.GetResource()
+  if not resource then return false end
+  return not resource.token or powerToken == resource.token
 end
 
 -- A number the client will let this addon use, 0 for no answer, or nil for a
@@ -328,8 +336,17 @@ local function lookAtDisplay()
   if Addon.RefreshDots then Addon.RefreshDots() end
 end
 
+local lookPending = false
+local function onLookTimer()
+  lookPending = false
+  lookAtDisplay()
+end
+
 local function lookAgainLater()
-  if C_Timer and C_Timer.After then C_Timer.After(HIGHLIGHT_SETTLED, lookAtDisplay) end
+  if not lookPending and C_Timer and C_Timer.After then
+    lookPending = true
+    C_Timer.After(HIGHLIGHT_SETTLED, onLookTimer)
+  end
 end
 
 Addon.hooks = {}
@@ -368,9 +385,26 @@ listenFor("UNIT_MAXPOWER", "player")
 -- Classic's combo points change without any UNIT_POWER event, because they are
 -- not the player's power there. This is what fires instead.
 listenFor("UNIT_COMBO_POINTS", "player")
-events:SetScript("OnEvent", function(_, event, arg1)
+local resetPending = false
+local function runResetPowerState()
+  resetPending = false
+  Addon.ResetPowerState()
+end
+local function queueResetPowerState()
+  if not resetPending then
+    if C_Timer and C_Timer.After then
+      resetPending = true
+      C_Timer.After(0, runResetPowerState)
+    else
+      Addon.ResetPowerState()
+    end
+  end
+end
+
+events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "ADDON_LOADED" then
     if arg1 ~= addonName then return end
+    if events.UnregisterEvent then events:UnregisterEvent("ADDON_LOADED") end
     initializeDatabase()
     if Addon.CreateSettingsPanel then Addon.CreateSettingsPanel() end
     Addon.ResetPowerState()
@@ -379,8 +413,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
     for _, start in ipairs(Addon.starters or {}) do start() end
   elseif not Addon.db then
     return
-  elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_SPECIALIZATION_CHANGED" or event == "UPDATE_SHAPESHIFT_FORM" or event == "UNIT_MAXPOWER" then
-    C_Timer.After(0, Addon.ResetPowerState)
+  elseif event == "UNIT_MAXPOWER" then
+    if not Addon.MatchesPowerType(arg2) then return end
+    queueResetPowerState()
+  elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_SPECIALIZATION_CHANGED" or event == "UPDATE_SHAPESHIFT_FORM" then
+    queueResetPowerState()
+  elseif event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT" then
+    if not Addon.MatchesPowerType(arg2) then return end
+    Addon.CheckPower(false)
   else
     Addon.CheckPower(false)
   end

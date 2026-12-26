@@ -57,8 +57,9 @@ end
 
 local function hide()
   if not row then return end
-  row:Hide()
+  if row:IsShown() then row:Hide() end
   if row:GetParent() ~= UIParent then row:SetParent(UIParent) end
+  row.anchoredPlate, row.anchoredBar, row.anchoredOffset = nil, nil, nil
 end
 
 function Addon.RefreshShards()
@@ -70,33 +71,48 @@ function Addon.RefreshShards()
   if size ~= size then size = 14 end
   if size < 8 then size = 8 elseif size > 24 then size = 24 end
   local shown = math.min(count, MAX_DIAMONDS)
-  for i = 1, MAX_DIAMONDS do
-    local d = diamonds[i]
-    if i <= shown then
-      if not d then
-        d = row:CreateTexture(nil, "ARTWORK")
-        d:SetTexture(DIAMOND)
-        diamonds[i] = d
+  if row.shownFor ~= shown or row.sizeFor ~= size then
+    for i = 1, MAX_DIAMONDS do
+      local d = diamonds[i]
+      if i <= shown then
+        if not d then
+          d = row:CreateTexture(nil, "ARTWORK")
+          d:SetTexture(DIAMOND)
+          diamonds[i] = d
+        end
+        d:SetSize(size, size)
+        d:ClearAllPoints()
+        d:SetPoint("LEFT", row, "LEFT", (i - 1) * (size - 2), 0)
+        d:Show()
+      elseif d then
+        d:Hide()
       end
-      d:SetSize(size, size)
-      d:ClearAllPoints()
-      d:SetPoint("LEFT", row, "LEFT", (i - 1) * (size - 2), 0)
-      d:Show()
-    elseif d then
-      d:Hide()
     end
+    more:ClearAllPoints()
+    more:SetPoint("LEFT", row, "LEFT", shown * (size - 2) + 4, 0)
+    row:SetSize(shown * (size - 2) + 2, size)
+    row.shownFor, row.sizeFor = shown, size
   end
-  more:SetText(count > MAX_DIAMONDS and ("+" .. (count - MAX_DIAMONDS)) or "")
-  more:ClearAllPoints()
-  more:SetPoint("LEFT", row, "LEFT", shown * (size - 2) + 4, 0)
-  row:SetSize(shown * (size - 2) + 2, size)
-  row:SetParent(plate)
-  row:ClearAllPoints()
+  if row.countFor ~= count then
+    more:SetText(count > MAX_DIAMONDS and ("+" .. (count - MAX_DIAMONDS)) or "")
+    row.countFor = count
+  end
   local shardOffset = tonumber(Addon.db.shardOffset) or 2
   if shardOffset ~= shardOffset then shardOffset = 2 end
   if shardOffset < -80 then shardOffset = -80 elseif shardOffset > 30 then shardOffset = 30 end
-  row:SetPoint("TOP", healthBarOf(plate), "BOTTOM", 0, -shardOffset)
-  row:Show()
+  local bar = healthBarOf(plate)
+  if row.anchoredPlate ~= plate or row:GetParent() ~= plate then
+    row:SetParent(plate)
+    row.anchoredPlate = plate
+    row.anchoredBar = nil
+  end
+  if row.anchoredBar ~= bar or row.anchoredOffset ~= shardOffset then
+    row:ClearAllPoints()
+    row:SetPoint("TOP", bar, "BOTTOM", 0, -shardOffset)
+    row.anchoredBar = bar
+    row.anchoredOffset = shardOffset
+  end
+  if not row:IsShown() then row:Show() end
 end
 
 function Addon.CheckShards()
@@ -117,13 +133,13 @@ local function start()
   row:Hide()
   more = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   local events = CreateFrame("Frame")
-  for _, event in ipairs({ "BAG_UPDATE_DELAYED", "BAG_UPDATE", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED",
+  for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED",
     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }) do
     pcall(events.RegisterEvent, events, event)
   end
   events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_ENTERING_WORLD" then quietUntil = GetTime() + QUIET_AFTER_WORLD end
-    if event == "BAG_UPDATE" or event == "BAG_UPDATE_DELAYED" or event == "PLAYER_ENTERING_WORLD" then
+    if event == "BAG_UPDATE_DELAYED" or event == "PLAYER_ENTERING_WORLD" then
       Addon.CheckShards()
     else
       Addon.RefreshShards()
