@@ -111,8 +111,9 @@ end
 
 local function hide()
   if not row then return end
-  row:Hide()
+  if row:IsShown() then row:Hide() end
   if row:GetParent() ~= UIParent then row:SetParent(UIParent) end
+  row.anchoredPlate, row.anchoredBar, row.anchoredOffset = nil, nil, nil
 end
 
 function Addon.RefreshDots()
@@ -121,23 +122,37 @@ function Addon.RefreshDots()
   local n, count = state()
   local plate = n and targetPlate()
   if not plate then return hide() end
-  row:SetParent(plate)
-  row:ClearAllPoints()
   local dotOffset = tonumber(Addon.db.dotOffset) or 2
   if dotOffset ~= dotOffset then dotOffset = 2 end
   if dotOffset < -80 then dotOffset = -80 elseif dotOffset > 30 then dotOffset = 30 end
-  row:SetPoint("TOP", healthBarOf(plate), "BOTTOM", 0, -dotOffset)
+  local bar = healthBarOf(plate)
+  if row.anchoredPlate ~= plate or row:GetParent() ~= plate then
+    row:SetParent(plate)
+    row.anchoredPlate = plate
+    row.anchoredBar = nil
+  end
+  if row.anchoredBar ~= bar or row.anchoredOffset ~= dotOffset then
+    row:ClearAllPoints()
+    row:SetPoint("TOP", bar, "BOTTOM", 0, -dotOffset)
+    row.anchoredBar = bar
+    row.anchoredOffset = dotOffset
+  end
+  local relaid = false
   if row.shownFor ~= n or row.sizeFor ~= Addon.db.dotSize then
     layout(n)
     row.shownFor, row.sizeFor = n, Addon.db.dotSize
+    relaid = true
   end
-  for i = 1, n do pcall(dots[i].SetValue, dots[i], count) end
-  row:Show()
+  if relaid or isSecret(count) or row.valueFor ~= count then
+    for i = 1, n do pcall(dots[i].SetValue, dots[i], count) end
+    row.valueFor = isSecret(count) and nil or count
+  end
+  if not row:IsShown() then row:Show() end
 end
 
 -- Called by Core.lua at ADDON_LOADED, once the settings are loaded: only then are events taken.
 function Addon.StartDots()
-  if row then return end
+  if row or not Addon.GetResource() then return end
   row = CreateFrame("Frame", nil, UIParent)
   row:Hide()
   local events = CreateFrame("Frame")
@@ -150,7 +165,13 @@ function Addon.StartDots()
   end
   -- Every one of them is a reason to look again. A plate freed for another unit is left here too:
   -- the target has no plate after it, and the dots go.
-  events:SetScript("OnEvent", function() Addon.RefreshDots() end)
+  events:SetScript("OnEvent", function(_, event, _, powerToken)
+    if (event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT" or event == "UNIT_MAXPOWER")
+        and Addon.MatchesPowerType and not Addon.MatchesPowerType(powerToken) then
+      return
+    end
+    Addon.RefreshDots()
+  end)
   Addon.RefreshDots()
 end
 

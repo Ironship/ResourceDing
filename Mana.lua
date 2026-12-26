@@ -42,16 +42,22 @@ end
 -- A new level in the settings: the next reading only takes note, it does not ding.
 function Addon.ResetMana() below = nil end
 
+local NO_MANA_CLASSES = { ROGUE = true, WARRIOR = true, DEATHKNIGHT = true, DEMONHUNTER = true }
+
 local function start()
+  local _, class = UnitClass("player")
+  if class and NO_MANA_CLASSES[class] then return end
   local events = CreateFrame("Frame")
   pcall(events.RegisterEvent, events, "PLAYER_ENTERING_WORLD")
   for _, event in ipairs({ "UNIT_POWER_UPDATE", "UNIT_MAXPOWER" }) do
     pcall(events.RegisterUnitEvent, events, event, "player")
   end
-  events:SetScript("OnEvent", function(_, event)
+  events:SetScript("OnEvent", function(_, event, _, powerToken)
     if event == "PLAYER_ENTERING_WORLD" then
       quietUntil = GetTime() + QUIET_AFTER_WORLD
       below = nil
+    elseif type(powerToken) == "string" and not isSecret(powerToken) and powerToken ~= "MANA" then
+      return
     end
     Addon.CheckMana()
   end)
